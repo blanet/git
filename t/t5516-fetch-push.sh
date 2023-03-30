@@ -1537,20 +1537,58 @@ test_expect_success 'push --follow-tags only pushes relevant tags' '
 '
 
 test_expect_success 'push --no-thin must produce non-thin pack' '
-	cat >>path1 <<\EOF &&
-keep base version of path1 big enough, compared to the new changes
-later, in order to pass size heuristics in
-builtin/pack-objects.c:try_delta()
-EOF
-	git commit -am initial &&
-	git init no-thin &&
-	git --git-dir=no-thin/.git config receive.unpacklimit 0 &&
-	git push no-thin/.git refs/heads/main:refs/heads/foo &&
-	echo modified >> path1 &&
-	git commit -am modified &&
-	git repack -adf &&
-	rcvpck="git receive-pack --reject-thin-pack-for-testing" &&
-	git push --no-thin --receive-pack="$rcvpck" no-thin/.git refs/heads/main:refs/heads/foo
+	mk_test testrepo heads/main &&
+	test_when_finished "rm -rf src" &&
+	git init src &&
+	test_when_finished "rm -rf dst" &&
+	git init --bare dst &&
+	git --git-dir=dst config receive.unpacklimit 0 &&
+	(
+		cd src &&
+		git pull ../testrepo main &&
+		test-tool genrandom "seed a" 2097152 >>path1 &&
+		git commit -am initial &&
+		git push ../dst main &&
+		echo modified >>path1 &&
+		git commit -am modified &&
+		rcvpck="git receive-pack --reject-thin-pack-for-testing" &&
+		test_must_fail git push --receive-pack="$rcvpck" ../dst main &&
+		git push --no-thin --receive-pack="$rcvpck" ../dst main &&
+		git show-ref refs/heads/main >../dst/expect
+	) &&
+	(
+		cd dst &&
+		git show-ref refs/heads/main >actual
+	) &&
+	test_cmp dst/expect dst/actual
+'
+
+test_expect_success 'must produce non-thin pack if no-thin advertised' '
+	mk_test testrepo heads/main &&
+	test_when_finished "rm -rf src" &&
+	git init src &&
+	test_when_finished "rm -rf dst" &&
+	git init --bare dst &&
+	git --git-dir=dst config receive.unpacklimit 0 &&
+	(
+		cd src &&
+		git pull ../testrepo main &&
+		test-tool genrandom "seed a" 2097152 >>path1 &&
+		git commit -am initial &&
+		git push ../dst main &&
+		echo modified >>path1 &&
+		git commit -am modified &&
+		rcvpck="git receive-pack --reject-thin-pack-for-testing" &&
+		test_must_fail git push --receive-pack="$rcvpck" ../dst main &&
+		git --git-dir=../dst config receive.advertisenothin true &&
+		git push --no-thin --receive-pack="$rcvpck" ../dst main &&
+		git show-ref refs/heads/main >../dst/expect
+	) &&
+	(
+		cd dst &&
+		git show-ref refs/heads/main >actual
+	) &&
+	test_cmp dst/expect dst/actual
 '
 
 test_expect_success 'pushing a tag pushes the tagged object' '
