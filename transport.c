@@ -215,11 +215,8 @@ static int set_git_option(struct git_transport_options *opts,
 		opts->uploadpack = value;
 		return 0;
 	} else if (!strcmp(name, TRANS_OPT_BLACK_HOLE)) {
-		if (!strcmp(value, "1")) {
+		if (!strcmp(value, "1"))
 			opts->black_hole = 1;
-		} else if (!strcmp(value, "2")) {
-			opts->black_hole = 2;
-		}
 		return 0;
 	} else if (!strcmp(name, TRANS_OPT_RECEIVEPACK)) {
 		opts->receivepack = value;

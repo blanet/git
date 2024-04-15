@@ -83,7 +83,7 @@ static int prune_tags = -1; /* unspecified */
 static int append, dry_run, force, keep, update_head_ok;
 static int write_fetch_head = 1;
 static int verbosity, deepen_relative, set_upstream, refetch;
-static int black_hole, black_hole_verify;
+static int black_hole;
 static int progress = -1;
 static int tags = TAGS_DEFAULT, update_shallow, deepen;
 static int atomic_fetch;
@@ -1351,7 +1351,7 @@ static int fetch_and_consume_refs(struct display_state *display_state,
 	}
 
 	trace2_region_enter("fetch", "consume_refs", the_repository);
-	if (!black_hole && !black_hole_verify)
+	if (!black_hole)
 		ret = store_updated_refs(display_state, transport->remote->name,
 					connectivity_checked, transaction, ref_map,
 					fetch_head, config);
@@ -1490,10 +1490,8 @@ static struct transport *prepare_transport(struct remote *remote, int deepen)
 	transport = transport_get(remote, NULL);
 	transport_set_verbosity(transport, verbosity, progress);
 	transport->family = family;
-	if (black_hole_verify)
+	if (black_hole)
 		set_option(transport, TRANS_OPT_BLACK_HOLE, "1");
-	else if (black_hole)
-		set_option(transport, TRANS_OPT_BLACK_HOLE, "2");
 	if (upload_pack)
 		set_option(transport, TRANS_OPT_UPLOADPACK, upload_pack);
 	if (keep)
@@ -1968,8 +1966,6 @@ static int fetch_multiple(struct string_list *list, int max_children,
 	add_options_to_argv(&argv, config);
 	if (black_hole)
 		strvec_pushl(&argv, "--black-hole", NULL);
-	else if (black_hole_verify)
-		strvec_pushl(&argv, "--black-hole-verify", NULL);
 
 	if (max_children != 1 && list->nr != 1) {
 		struct parallel_fetch_state state = { argv.v, list, 0, 0, config };
@@ -2160,8 +2156,6 @@ int cmd_fetch(int argc, const char **argv, const char *prefix)
 		OPT__VERBOSITY(&verbosity),
 		OPT_BOOL(0, "black-hole", &black_hole,
 			 N_("black hole mode, which will throw away data from server")),
-		OPT_BOOL(0, "black-hole-verify", &black_hole_verify,
-			 N_("black hole mode, which will validate before throwing data away")),
 		OPT_BOOL(0, "all", &all,
 			 N_("fetch from all remotes")),
 		OPT_BOOL(0, "set-upstream", &set_upstream,
@@ -2318,7 +2312,7 @@ int cmd_fetch(int argc, const char **argv, const char *prefix)
 	if (negotiate_only && !negotiation_tip.nr)
 		die(_("--negotiate-only needs one or more --negotiation-tip=*"));
 
-	if (black_hole || black_hole_verify) {
+	if (black_hole) {
 		struct strbuf buf = STRBUF_INIT;
 		strbuf_addf(&buf, "%s.black-hole", git_version_string);
 		setenv("GIT_USER_AGENT", buf.buf, 1);

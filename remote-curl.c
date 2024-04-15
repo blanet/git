@@ -72,8 +72,8 @@ static int set_option(const char *name, const char *value)
 	else if (!strcmp(name, "black-hole")) {
 		if (!strcmp(value, "1"))
 			options.black_hole = 1;
-		else if (!strcmp(value, "2"))
-			options.black_hole = 2;
+		else
+			return -1;
 		return 0;
 	}
 	else if (!strcmp(name, "progress")) {
@@ -1187,9 +1187,7 @@ static int fetch_git(struct discovery *heads,
 
 	strvec_pushl(&args, "fetch-pack", "--stateless-rpc",
 		     "--stdin", "--lock-pack", NULL);
-	if (options.black_hole == 1)
-		strvec_push(&args, "--black-hole-verify");
-	else if (options.black_hole == 2)
+	if (options.black_hole)
 		strvec_push(&args, "--black-hole");
 	if (options.followtags)
 		strvec_push(&args, "--include-tag");

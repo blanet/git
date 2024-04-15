@@ -965,14 +965,8 @@ static int get_pack(struct fetch_pack_args *args,
 	    : 0)
 		fsck_objects = 1;
 
-	if (args->black_hole) {
-		/* Do not keep pack, for we will throw away any data */
-		do_keep = 0;
-		if (args->black_hole == 2) {
-			// throw away data from server
-			goto throw_away;
-		}
-	}
+	if (args->black_hole)
+		goto throw_away;
 
 	if (do_keep || args->from_promisor || index_pack_args || fsck_objects) {
 		if (pack_lockfiles || fsck_objects)
@@ -1012,8 +1006,6 @@ static int get_pack(struct fetch_pack_args *args,
 		strvec_push(&cmd.args, cmd_name);
 		if (args->quiet || args->no_progress)
 			strvec_push(&cmd.args, "-q");
-		if (args->black_hole)
-			strvec_push(&cmd.args, "-n");
 		args->check_self_contained_and_connected = 0;
 	}
 
@@ -2128,6 +2120,9 @@ struct ref *fetch_pack(struct fetch_pack_args *args,
 					&si, pack_lockfiles);
 	}
 	reprepare_packed_git(the_repository);
+
+	if (args->black_hole)
+		goto cleanup;
 
 	if (!args->cloning && args->deepen) {
 		struct check_connected_options opt = CHECK_CONNECTED_INIT;

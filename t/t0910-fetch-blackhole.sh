@@ -98,10 +98,6 @@ test_expect_success "nothing saved to disk" '
 	EOF
 	test_cmp expect actual
 '
-test_expect_success "clone --no-local --black-hole-verify" '
-	rm -rf work &&
-	git clone --no-local --black-hole-verify "$bare" work
-'
 test_expect_success "nothing saved to disk" '
 	find work/.git/objects -type f >actual &&
 	cat >expect<<-EOF &&
@@ -119,10 +115,6 @@ test_expect_success "nothing saved to disk" '
 	cat >expect<<-EOF &&
 	EOF
 	test_cmp expect actual
-'
-test_expect_success "clone --no-local --black-hole-verify --mirror" '
-	rm -rf work &&
-	git clone --no-local --black-hole-verify --mirror "$bare" work
 '
 test_expect_success "nothing saved to disk" '
 	find work/objects -type f >actual &&
@@ -180,15 +172,6 @@ test_expect_success "nothing saved to disk" '
 	cat >expect<<-EOF &&
 	EOF
 	test_cmp expect actual
-'
-test_expect_success "fetch --black-hole-verify" '
-	rm -rf work &&
-	git init --bare work &&
-	(
-		cd work &&
-		git remote add origin "../$bare" &&
-		git fetch --black-hole-verify origin
-	)
 '
 test_expect_success "nothing saved to disk" '
 	find work/objects -type f >actual &&

@@ -72,10 +72,6 @@ int cmd_fetch_pack(int argc, const char **argv, const char *prefix UNUSED)
 		const char *arg = argv[i];
 
 		if (!strcmp("--black-hole", arg)) {
-			args.black_hole = 2;
-			continue;
-		}
-		if (!strcmp("--black-hole-verify", arg)) {
 			args.black_hole = 1;
 			continue;
 		}
