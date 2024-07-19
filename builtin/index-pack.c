@@ -22,6 +22,7 @@
 #include "replace-object.h"
 #include "promisor-remote.h"
 #include "setup.h"
+#include "tmp-objdir.h"
 
 static const char index_pack_usage[] =
 "git index-pack [-v] [-o <index-file>] [--keep | --keep=<msg>] [--[no-]rev-index] [--verify] [--strict] (<pack-file> | --stdin [--fix-thin] [<pack-file>])";
@@ -147,6 +148,10 @@ static uint32_t input_crc32;
 static int input_fd, output_fd;
 static const char *curr_pack;
 
+static off_t large_object_size;
+static off_t large_blob_size;
+static int large_blob_fd;
+
 static struct thread_local *thread_data;
 static int nr_dispatched;
 static int threads_active;
@@ -166,6 +171,10 @@ static pthread_mutex_t work_mutex;
 static pthread_mutex_t deepest_delta_mutex;
 #define deepest_delta_lock()	lock_mutex(&deepest_delta_mutex)
 #define deepest_delta_unlock()	unlock_mutex(&deepest_delta_mutex)
+
+static pthread_mutex_t large_blob_mutex;
+#define large_blob_lock()	lock_mutex(&large_blob_mutex)
+#define large_blob_unlock()	unlock_mutex(&large_blob_mutex)
 
 static pthread_key_t key;
 
@@ -190,6 +199,8 @@ static void init_thread(void)
 	init_recursive_mutex(&read_mutex);
 	pthread_mutex_init(&counter_mutex, NULL);
 	pthread_mutex_init(&work_mutex, NULL);
+	if (large_blob_size)
+		pthread_mutex_init(&large_blob_mutex, NULL);
 	if (show_stat)
 		pthread_mutex_init(&deepest_delta_mutex, NULL);
 	pthread_key_create(&key, NULL);
@@ -210,12 +221,37 @@ static void cleanup_thread(void)
 	pthread_mutex_destroy(&read_mutex);
 	pthread_mutex_destroy(&counter_mutex);
 	pthread_mutex_destroy(&work_mutex);
+	if (large_blob_size)
+		pthread_mutex_destroy(&large_blob_mutex);
 	if (show_stat)
 		pthread_mutex_destroy(&deepest_delta_mutex);
 	for (i = 0; i < nr_threads; i++)
 		close(thread_data[i].pack_fd);
 	pthread_key_delete(key);
 	free(thread_data);
+}
+
+static void record_large_blob(const struct object_id *oid, unsigned long size)
+{
+	char *record;
+
+	large_blob_lock();
+
+	if (!large_blob_fd && getenv(GIT_QUARANTINE_ENVIRONMENT)) {
+		large_blob_fd = xopen_quarantine(".large-blobs", O_CREAT|O_EXCL|O_RDWR);
+		/*
+		 * Add header to indicate the current threshold for large blobs.
+		 */
+		record = xstrfmt("@threshold=%"PRIuMAX"\n\n", (uintmax_t)large_blob_size);
+		write_or_die(large_blob_fd, record, strlen(record));
+		free(record);
+	}
+
+	record = xstrfmt("%s %"PRIuMAX"\n", oid_to_hex(oid), (uintmax_t)size);
+	write_or_die(large_blob_fd ? large_blob_fd : 2, record, strlen(record));
+	free(record);
+
+	large_blob_unlock();
 }
 
 static int mark_link(struct object *obj, enum object_type type,
@@ -812,6 +848,28 @@ static void sha1_object(const void *data, struct object_entry *obj_entry,
 			repo_has_object_file_with_flags(the_repository, oid,
 							OBJECT_INFO_QUICK);
 		read_unlock();
+	}
+
+	/*
+	 * Logic for large objects check. Reuse "collision_test_needed" to
+	 * indicate whether the object already exists in the repository.
+	 */
+	if (!collision_test_needed) {
+		switch (type) {
+		case OBJ_BLOB:
+			if (large_blob_size && size > large_blob_size)
+				record_large_blob(oid, size);
+			break;
+		default:
+			if (large_object_size && size > large_object_size) {
+				struct strbuf size_limit = STRBUF_INIT;
+				strbuf_humanise_bytes(&size_limit, large_object_size);
+				die("non-blob object %.8s exceeded size limit (%s)",
+				oid_to_hex(oid),
+				size_limit.buf);
+			}
+			break;
+		}
 	}
 
 	if (collision_test_needed && !data) {
@@ -1856,6 +1914,12 @@ int cmd_index_pack(int argc, const char **argv, const char *prefix)
 				rev_index = 1;
 			} else if (!strcmp(arg, "--no-rev-index")) {
 				rev_index = 0;
+			} else if (skip_prefix(arg, "--large-object-size=", &arg)) {
+				large_object_size = strtoumax(arg, NULL, 10);
+				if (!large_blob_size)
+					large_blob_size = large_object_size;
+			} else if (skip_prefix(arg, "--large-blob-size=", &arg)) {
+				large_blob_size = strtoumax(arg, NULL, 10);
 			} else
 				usage(index_pack_usage);
 			continue;
@@ -1952,6 +2016,9 @@ int cmd_index_pack(int argc, const char **argv, const char *prefix)
 		      pack_hash);
 	else
 		close(input_fd);
+
+	if (large_blob_fd)
+		close(large_blob_fd);
 
 	if (do_fsck_object && fsck_finish(&fsck_options))
 		die(_("fsck error in pack objects"));

@@ -317,3 +317,21 @@ void tmp_objdir_reapply_primary_odb(struct tmp_objdir *t, const char *old_cwd,
 	free(path);
 	tmp_objdir_replace_primary_odb(t, t->will_destroy);
 }
+
+int xopen_quarantine(const char *filename, int flags)
+{
+	const char *root;
+	char *path;
+	int fd;
+
+	root = getenv(GIT_QUARANTINE_ENVIRONMENT);
+	if (!root)
+		die("BUG: xopen_quarantine called without %s set",
+		    GIT_QUARANTINE_ENVIRONMENT);
+
+	path = xstrfmt("%s/%s", root, filename);
+	fd = xopen(path, flags, 0600);
+
+	free(path);
+	return fd;
+}
