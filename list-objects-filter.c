@@ -266,6 +266,7 @@ static void filter_trees_depth__init(
  */
 struct filter_blobs_limit_data {
 	unsigned long max_bytes;
+	unsigned long min_bytes;
 };
 
 static enum list_objects_filter_result filter_blobs_limit(
@@ -319,8 +320,10 @@ static enum list_objects_filter_result filter_blobs_limit(
 			goto include_it;
 		}
 
-		if (object_length < filter_data->max_bytes)
-			goto include_it;
+		if (object_length >= filter_data->min_bytes &&
+		    object_length < filter_data->max_bytes) {
+		    goto include_it;
+		}
 
 		if (omits)
 			oidset_insert(omits, &obj->oid);
@@ -338,7 +341,8 @@ static void filter_blobs_limit__init(
 	struct filter *filter)
 {
 	struct filter_blobs_limit_data *d = xcalloc(1, sizeof(*d));
-	d->max_bytes = filter_options->blob_limit_value;
+	d->max_bytes = filter_options->blob_upper_limit;
+	d->min_bytes = filter_options->blob_lower_limit;
 
 	filter->filter_data = d;
 	filter->filter_object_fn = filter_blobs_limit;

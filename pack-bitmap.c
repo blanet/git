@@ -1526,11 +1526,13 @@ static unsigned long get_size_by_pos(struct bitmap_index *bitmap_git,
 static void filter_bitmap_blob_limit(struct bitmap_index *bitmap_git,
 				     struct object_list *tip_objects,
 				     struct bitmap *to_filter,
-				     unsigned long limit)
+				     unsigned long lower_limit,
+				     unsigned long upper_limit)
 {
 	struct eindex *eindex = &bitmap_git->ext_index;
 	struct bitmap *tips;
 	struct ewah_iterator it;
+	unsigned long object_size;
 	eword_t mask;
 	uint32_t i;
 
@@ -1550,9 +1552,12 @@ static void filter_bitmap_blob_limit(struct bitmap_index *bitmap_git,
 			offset += ewah_bit_ctz64(word >> offset);
 			pos = i * BITS_IN_EWORD + offset;
 
-			if (!bitmap_get(tips, pos) &&
-			    get_size_by_pos(bitmap_git, pos) >= limit)
-				bitmap_unset(to_filter, pos);
+			if (!bitmap_get(tips, pos)) {
+				object_size = get_size_by_pos(bitmap_git, pos);
+				if (object_size < lower_limit ||
+				    object_size >= upper_limit)
+					bitmap_unset(to_filter, pos);
+			}
 		}
 	}
 
@@ -1560,9 +1565,12 @@ static void filter_bitmap_blob_limit(struct bitmap_index *bitmap_git,
 		size_t pos = st_add(i, bitmap_num_objects(bitmap_git));
 		if (eindex->objects[i]->type == OBJ_BLOB &&
 		    bitmap_get(to_filter, pos) &&
-		    !bitmap_get(tips, pos) &&
-		    get_size_by_pos(bitmap_git, pos) >= limit)
-			bitmap_unset(to_filter, pos);
+			!bitmap_get(tips, pos)) {
+			object_size = get_size_by_pos(bitmap_git, pos);
+			if (object_size < lower_limit ||
+			    object_size >= upper_limit)
+				bitmap_unset(to_filter, pos);
+		}
 	}
 
 	bitmap_free(tips);
@@ -1619,7 +1627,8 @@ static int filter_bitmap(struct bitmap_index *bitmap_git,
 		if (bitmap_git)
 			filter_bitmap_blob_limit(bitmap_git, tip_objects,
 						 to_filter,
-						 filter->blob_limit_value);
+						 filter->blob_lower_limit,
+						 filter->blob_upper_limit);
 		return 0;
 	}
 

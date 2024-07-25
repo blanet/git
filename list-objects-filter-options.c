@@ -12,6 +12,19 @@ static int parse_combine_filter(
 	const char *arg,
 	struct strbuf *errbuf);
 
+/*
+ * Parses the extended blob limit filter used internally at bytedance,
+ * which allows specifying a blob size range.
+ * Below are examples of the currently supported filters:
+ *     blob:limit=100	  // size < 100, the common case
+ *     blob:limit=,100    // size < 100, same as above
+ *     blob:limit=100,    // size >= 100
+ *     blob:limit=100,200 // 100 <= size < 200
+ */
+static int parse_blob_limit_filter(
+	struct list_objects_filter_options *filter_options,
+	const char *arg);
+
 const char *list_object_filter_config_name(enum list_objects_filter_choice c)
 {
 	switch (c) {
@@ -55,8 +68,7 @@ int gently_parse_list_objects_filter(
 		return 0;
 
 	} else if (skip_prefix(arg, "blob:limit=", &v0)) {
-		if (git_parse_ulong(v0, &filter_options->blob_limit_value)) {
-			filter_options->choice = LOFC_BLOB_LIMIT;
+		if (parse_blob_limit_filter(filter_options, v0)) {
 			return 0;
 		}
 
@@ -149,6 +161,40 @@ static int parse_combine_subfilter(
 			&filter_options->sub[new_index], decoded, errbuf);
 
 	free(decoded);
+	return result;
+}
+
+static int parse_blob_limit_filter(
+	struct list_objects_filter_options *filter_options,
+	const char *arg)
+{
+	struct strbuf **pair = strbuf_split_str(arg, ',', 2);
+	unsigned long lower = 0, upper = ULONG_MAX;
+	int result = 0;
+
+	if (!pair[0] || !pair[0]->len)
+		goto cleanup;
+
+	if (pair[0]->buf[pair[0]->len - 1] == ',') {
+		strbuf_setlen(pair[0], pair[0]->len - 1);
+		if (pair[0]->len && !git_parse_ulong(pair[0]->buf, &lower))
+			goto cleanup;
+	} else if (!git_parse_ulong(pair[0]->buf, &upper))
+		goto cleanup;
+
+	if (pair[1] && !git_parse_ulong(pair[1]->buf, &upper))
+		goto cleanup;
+
+	if (lower && lower >= upper)
+		goto cleanup;
+
+	filter_options->blob_lower_limit = lower;
+	filter_options->blob_upper_limit = upper;
+	filter_options->choice = LOFC_BLOB_LIMIT;
+	result = 1;
+
+cleanup:
+	strbuf_list_free(pair);
 	return result;
 }
 
@@ -307,8 +353,11 @@ const char *expand_list_objects_filter_spec(
 {
 	if (filter->choice == LOFC_BLOB_LIMIT) {
 		strbuf_release(&filter->filter_spec);
-		strbuf_addf(&filter->filter_spec, "blob:limit=%lu",
-			    filter->blob_limit_value);
+		strbuf_addstr(&filter->filter_spec, "blob:limit=");
+		if (filter->blob_lower_limit)
+			strbuf_addf(&filter->filter_spec, "%lu,", filter->blob_lower_limit);
+		if (filter->blob_upper_limit < ULONG_MAX)
+			strbuf_addf(&filter->filter_spec, "%lu", filter->blob_upper_limit);
 	}
 
 	return list_objects_filter_spec(filter);

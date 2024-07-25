@@ -56,7 +56,8 @@ struct list_objects_filter_options {
 	 */
 
 	char *sparse_oid_name;
-	unsigned long blob_limit_value;
+	unsigned long blob_upper_limit;
+	unsigned long blob_lower_limit;
 	unsigned long tree_exclude_depth;
 	enum object_type object_type;
 
