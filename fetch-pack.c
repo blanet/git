@@ -16,6 +16,7 @@
 #include "remote.h"
 #include "run-command.h"
 #include "connect.h"
+#include "trace.h"
 #include "trace2.h"
 #include "version.h"
 #include "oid-array.h"
@@ -1073,22 +1074,33 @@ static int get_pack(struct fetch_pack_args *args,
 	goto cleanup;
 throw_away:
 	if (1) {
+		unsigned int misecs, rate;
+		uint64_t now_ns = 0;
 		ssize_t total = 0;
 		ssize_t want_size = 8192;
-		char *buf = xmalloc(want_size);
+		char *buf = NULL;
+		buf = xmalloc(want_size);
 		for (;;) {
 			ssize_t got = read_in_full(demux.out, buf, want_size);
 			if (got < 0) {
 				die("fail to read from server");
 			}
+			if (!now_ns)
+				now_ns = getnanotime();
 			total += got;
-			if (got < want_size) {
-				fprintf(stderr, "\n");
+			if (got < want_size)
 				break;
-			}
-			fprintf(stderr, "local: read %zd from server...\t\r", total);
+			if (!args->quiet && !args->no_progress)
+				fprintf(stderr, "local: read %zd from server...\t\r",
+					total);
 		}
-		fprintf(stderr, "NOTE: read total %zd bytes of pack data from server.\n", total);
+		misecs = ((getnanotime() - now_ns) * 4398) >> 32;
+		if (!misecs)
+			misecs = 1;
+		rate = total / misecs;
+		fprintf(stderr,
+			"\nNOTE: read total %zd bytes of pack data from server, average rate %d KiB/s\n",
+			total, rate);
 		free(buf);
 	}
 cleanup:

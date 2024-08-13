@@ -17,7 +17,7 @@ if test $(uname -s) = "Darwin"; then
 else
 	STAT_PROGRAM=stat
 fi
-create_commits_in () {
+create_commits_in() {
 	repo="$1" &&
 	if ! parent=$(git -C "$repo" rev-parse HEAD^{} 2>/dev/null)
 	then
@@ -89,11 +89,8 @@ test_expect_success "clone --no-local" '
 test_expect_success "clone --no-local --black-hole" '
 	rm -rf work &&
 	git clone --no-local --black-hole "$bare" work >out 2>&1 &&
-	tail -1 out >actual &&
-	cat >expect<<-EOF &&
-	NOTE: read total 1217 bytes of pack data from server.
-	EOF
-	test_cmp expect actual
+	tail -1 out >output &&
+	test_grep "NOTE: read total 1217 bytes of pack data from server, average rate" output
 '
 test_expect_success "nothing saved to disk" '
 	find work/.git/objects -type f >actual &&
@@ -114,11 +111,8 @@ test_expect_success "nothing saved to disk" '
 test_expect_success "clone --no-local --black-hole --mirror" '
 	rm -rf work &&
 	git clone --no-local --black-hole --mirror "$bare" work >out 2>&1 &&
-	tail -1 out >actual &&
-	cat >expect<<-EOF &&
-	NOTE: read total 1217 bytes of pack data from server.
-	EOF
-	test_cmp expect actual
+	tail -1 out >output &&
+	test_grep "NOTE: read total 1217 bytes of pack data from server, average rate" output
 '
 test_expect_success "nothing saved to disk" '
 	find work/objects -type f >actual &&
@@ -178,11 +172,8 @@ test_expect_success "fetch --black-hole" '
 		git remote add origin "../$bare" &&
 		git fetch --black-hole origin
 	) >out 2>&1 &&
-	tail -1 out >actual &&
-	cat >expect<<-EOF &&
-	NOTE: read total 1205 bytes of pack data from server.
-	EOF
-	test_cmp expect actual
+	tail -1 out >output &&
+	test_grep "NOTE: read total 1205 bytes of pack data from server, average rate" output
 '
 test_expect_success "nothing saved to disk" '
 	find work/objects -type f >actual &&
