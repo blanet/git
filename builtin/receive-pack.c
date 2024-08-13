@@ -68,6 +68,8 @@ static int advertise_sid;
 static int advertise_no_thin;
 static int unpack_limit = 100;
 static off_t max_input_size;
+static off_t large_object_size;
+static off_t large_blob_size;
 static int report_status;
 static int report_status_v2;
 static int use_sideband;
@@ -255,6 +257,16 @@ static int receive_pack_config(const char *var, const char *value,
 
 	if (strcmp(var, "receive.maxinputsize") == 0) {
 		max_input_size = git_config_int64(var, value, ctx->kvi);
+		return 0;
+	}
+
+	if (strcmp(var, "receive.largeobjectsize") == 0) {
+		large_object_size = git_config_int64(var, value, ctx->kvi);
+		return 0;
+	}
+
+	if (strcmp(var, "receive.largeblobsize") == 0) {
+		large_blob_size = git_config_int64(var, value, ctx->kvi);
 		return 0;
 	}
 
@@ -2296,6 +2308,12 @@ static const char *unpack(int err_fd, struct shallow_info *si)
 		if (max_input_size)
 			strvec_pushf(&child.args, "--max-input-size=%"PRIuMAX,
 				     (uintmax_t)max_input_size);
+		if (large_object_size)
+			strvec_pushf(&child.args, "--large-object-size=%"PRIuMAX,
+				     (uintmax_t)large_object_size);
+		if (large_blob_size)
+			strvec_pushf(&child.args, "--large-blob-size=%"PRIuMAX,
+				     (uintmax_t)large_blob_size);
 		child.out = -1;
 		child.err = err_fd;
 		child.git_cmd = 1;

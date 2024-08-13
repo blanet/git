@@ -83,4 +83,61 @@ test_expect_success "create known-size (1024 bytes) commit" '
 test_pack_input_limit index
 test_pack_input_limit unpack
 
+######################### Object size limit tests #########################
+
+test_expect_success 'index-pack can warn about large blob' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git pack-objects --all --stdout </dev/null >tmp.pack &&
+	git --git-dir=dest index-pack --large-blob-size=512 --stdin <tmp.pack 2>actual &&
+	blob=$(git rev-parse HEAD:one-k) &&
+	echo "$blob 1024" >expect &&
+	test_cmp expect actual
+'
+
+test_expect_success 'receive.largeObjectSize ban large non-blob' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git --git-dir=dest config receive.unpacklimit 1 &&
+	git --git-dir=dest config receive.largeObjectSize 1 &&
+	test_must_fail git push dest HEAD 2>stderr &&
+	test_grep "remote: fatal: non-blob object .* exceeded size limit (1 byte)" stderr
+'
+
+test_expect_success 'receive.largeObjectSize records large blob' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git --git-dir=dest config receive.unpacklimit 1 &&
+	git --git-dir=dest config receive.largeObjectSize 512 &&
+
+	write_script dest/hooks/pre-receive <<-\EOF &&
+	log="$GIT_QUARANTINE_PATH/.large-blobs"
+	test -s "$log" || exit 0
+
+	cat "$log"
+	exit 1
+	EOF
+	test_must_fail git push dest HEAD 2>stderr &&
+	blob=$(git rev-parse HEAD:one-k) &&
+	test_grep "@threshold=512" stderr &&
+	test_grep "remote: $blob 1024" stderr
+'
+
+test_expect_success 'receive.largeBlobSize takes effect' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git --git-dir=dest config receive.unpacklimit 1 &&
+	git --git-dir=dest config receive.largeObjectSize 512 &&
+	git --git-dir=dest config receive.largeBlobSize 2048 &&
+
+	write_script dest/hooks/pre-receive <<-\EOF &&
+	log="$GIT_QUARANTINE_PATH/.large-blobs"
+	test -s "$log" || exit 0
+
+	cat "$log"
+	exit 1
+	EOF
+	git push dest HEAD
+'
+
 test_done
