@@ -1,0 +1,64 @@
+How to merge all topic branches
+===============================
+
+Release all topic branches to master branch based on v2.43.5:
+
+	$ sh bgit-release.sh master refs/tags/v2.43.5
+
+Bytedance GIT Release Notes
+==================
+
+v1.12.0
+* receive-pack: add support for recording new commits
+
+v1.11.0
+* fetch support sync remote HEAD
+
+v1.10.0
+* dynamic-refs: add an extra argument for hook
+
+v1.9.0
+* upload-pack: add dynamic refs support for protocol v2
+* receive-pack: accept large objects already exist in repository
+
+v1.8.0
+* filter: add range support to blob:limit filter
+* receive-pack: receive.large{Object,Blob}Size support
+* index-pack: add support for large objects detection
+
+v1.7.0
+* perf: stop using HEAD for attributes in bare repository by default
+* black-hole: slightly respect --no-progress/--quiet
+
+v1.6.0
+* midx: disable replace objects to avoid crash for some repos
+
+v1.5.0
+* black-hole: skip verification logic for black-hole
+
+v1.4.0
+* receive-pack: add a option to advertise no-thin
+
+v1.3.0
+* negotiator: avoid stack overflow.
+* blame-tree: removed.
+
+v1.2.0
+* reference-transaction-hook: always add before commit sha.
+
+v1.1.0
+* merge-tree: add "merge-base" option.
+
+v1.0.0
+------
+* New command 'git-quiltexport' to export commits to quilt patches.
+* receive-pack: not receive pack file with large object.
+* receive-pack: add "receive.maxInputBlobSize" in addtion to
+  "receive.maxInputObjectSize".
+* receive-pack: record large blobs into "info/large-blobs" if
+  "receive.largeblobsinfo" set to true.
+* receive-pack: record commits into "info/commits" if
+  "receive.commitsinfo" set to true.
+* receive-pack: record trees into "info/trees" if "receive.treesinfo" set
+  to true.
+* blame-tree: import blame-tree command.
