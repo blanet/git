@@ -886,7 +886,8 @@ static int config_to_packet_line(const char *key, const char *value,
 }
 
 int bundle_uri_command(struct repository *r,
-		       struct packet_reader *request)
+		       struct packet_reader *request,
+		       const struct string_list *server_options UNUSED)
 {
 	struct packet_writer writer;
 	packet_writer_init(&writer, 1);

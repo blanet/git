@@ -279,7 +279,8 @@ static int relay_pack_data(int pack_objects_out, struct output_state *os,
 }
 
 static void create_pack_file(struct upload_pack_data *pack_data,
-			     const struct string_list *uri_protocols)
+			     const struct string_list *uri_protocols,
+			     const struct string_list *server_options)
 {
 	struct child_process pack_objects = CHILD_PROCESS_INIT;
 	struct output_state *output_state = xcalloc(1, sizeof(struct output_state));
@@ -326,6 +327,18 @@ static void create_pack_file(struct upload_pack_data *pack_data,
 			strvec_pushf(&pack_objects.args, "--uri-protocol=%s",
 					 uri_protocols->items[i].string);
 	}
+
+	if (server_options) {
+		size_t i;
+		for (i = 0; i < server_options->nr; i++)
+			strvec_pushf(&pack_objects.env,
+				     "GIT_SERVER_OPTION_%"PRIuMAX"=%s",
+				     (uintmax_t)i,
+				     server_options->items[i].string);
+		strvec_pushf(&pack_objects.env, "GIT_SERVER_OPTION_COUNT=%"PRIuMAX"",
+			     (uintmax_t)server_options->nr);
+	} else
+		strvec_pushf(&pack_objects.env, "GIT_SERVER_OPTION_COUNT");
 
 	pack_objects.in = -1;
 	pack_objects.out = -1;
@@ -1448,7 +1461,7 @@ void upload_pack(const int advertise_refs, const int stateless_rpc,
 		    packet_reader_peek(&reader) != PACKET_READ_EOF) {
 			reader.options &= ~PACKET_READ_GENTLE_ON_EOF;
 			get_common_commits(&data, &reader);
-			create_pack_file(&data, NULL);
+			create_pack_file(&data, NULL, NULL);
 		}
 	}
 
@@ -1771,7 +1784,9 @@ enum fetch_state {
 	FETCH_DONE,
 };
 
-int upload_pack_v2(struct repository *r UNUSED, struct packet_reader *request)
+int upload_pack_v2(struct repository *r UNUSED, 
+		   struct packet_reader *request,
+		   const struct string_list *server_options)
 {
 	enum fetch_state state = FETCH_PROCESS_ARGS;
 	struct upload_pack_data data;
@@ -1820,10 +1835,10 @@ int upload_pack_v2(struct repository *r UNUSED, struct packet_reader *request)
 			send_shallow_info(&data);
 
 			if (data.uri_protocols.nr) {
-				create_pack_file(&data, &data.uri_protocols);
+				create_pack_file(&data, &data.uri_protocols, server_options);
 			} else {
 				packet_writer_write(&data.writer, "packfile\n");
-				create_pack_file(&data, NULL);
+				create_pack_file(&data, NULL, server_options);
 			}
 			state = FETCH_DONE;
 			break;

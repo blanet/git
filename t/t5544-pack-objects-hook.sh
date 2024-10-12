@@ -14,6 +14,7 @@ test_expect_success 'create debugging hook script' '
 	write_script .git/hook <<-\EOF
 		echo >&2 "hook running"
 		echo "$*" >hook.args
+		env >hook.env
 		cat >hook.stdin
 		"$@" <hook.stdin >hook.stdout
 		cat hook.stdout
@@ -74,6 +75,15 @@ test_expect_success 'hook works with partial clone' '
 	git -C dst.git rev-list --objects --missing=allow-any --no-object-names --all >objects &&
 	git -C dst.git cat-file --batch-check="%(objecttype)" <objects >types &&
 	! grep blob types
+'
+
+test_expect_success 'hook receives expected server-options from env' '
+	clear_hook_results &&
+	test_config_global uploadpack.packObjectsHook ./hook &&
+	GIT_USER_AGENT=git/fake git clone --server-option=hello-world --bare --no-local . dst.git &&
+	test_grep "GIT_SERVER_OPTION_COUNT=2" .git/hook.env &&
+	test_grep "GIT_SERVER_OPTION_0=agent=git/fake" .git/hook.env &&
+	test_grep "GIT_SERVER_OPTION_1=hello-world" .git/hook.env
 '
 
 test_done

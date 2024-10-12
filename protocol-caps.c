@@ -76,7 +76,7 @@ static void send_info(struct repository *r, struct packet_writer *writer,
 	strbuf_release(&send_buffer);
 }
 
-int cap_object_info(struct repository *r, struct packet_reader *request)
+int cap_object_info(struct repository *r, struct packet_reader *request, const struct string_list *server_options UNUSED)
 {
 	struct requested_info info = { 0 };
 	struct packet_writer writer;

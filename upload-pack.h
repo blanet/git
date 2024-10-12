@@ -6,7 +6,7 @@ void upload_pack(const int advertise_refs, const int stateless_rpc,
 
 struct repository;
 struct packet_reader;
-int upload_pack_v2(struct repository *r, struct packet_reader *request);
+int upload_pack_v2(struct repository *r, struct packet_reader *request, const struct string_list *server_options);
 
 struct strbuf;
 int upload_pack_advertise(struct repository *r,

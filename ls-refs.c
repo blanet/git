@@ -148,7 +148,7 @@ static int ls_refs_config(const char *var, const char *value,
 	return parse_hide_refs_config(var, value, "uploadpack", &data->hidden_refs);
 }
 
-int ls_refs(struct repository *r, struct packet_reader *request)
+int ls_refs(struct repository *r, struct packet_reader *request, const struct string_list *server_options UNUSED)
 {
 	struct ls_refs_data data;
 

@@ -91,7 +91,7 @@ struct protocol_capability {
 	 *
 	 * This field should be NULL for capabilities which are not commands.
 	 */
-	int (*command)(struct repository *r, struct packet_reader *request);
+	int (*command)(struct repository *r, struct packet_reader *request, const struct string_list *server_options);
 
 	/*
 	 * Function called when a client requests the capability as a
@@ -203,13 +203,23 @@ static struct protocol_capability *get_capability(const char *key, const char **
 	return NULL;
 }
 
-static int receive_client_capability(const char *key)
+static int receive_client_capability(const char *key,
+				     struct string_list *server_options)
 {
 	const char *value;
 	const struct protocol_capability *c = get_capability(key, &value);
 
 	if (!c || c->command || !c->advertise(the_repository, NULL))
 		return 0;
+
+	/*
+	 * The "agent" is treated as a special server-option, designed to
+	 * accommodate a specific use case internally at ByteDance.
+	 */
+	if (!strcmp(c->name, "agent")) {
+		string_list_append(server_options, xstrfmt("agent=%s", value));
+	} else if (!strcmp(c->name, "server-option"))
+		string_list_append(server_options, value);
 
 	if (c->receive)
 		c->receive(the_repository, value);
@@ -248,6 +258,7 @@ static int process_request(void)
 	struct packet_reader reader;
 	int seen_capability_or_command = 0;
 	struct protocol_capability *command = NULL;
+	struct string_list server_options = STRING_LIST_INIT_DUP;
 
 	packet_reader_init(&reader, 0, NULL, 0,
 			   PACKET_READ_CHOMP_NEWLINE |
@@ -268,7 +279,7 @@ static int process_request(void)
 			BUG("Should have already died when seeing EOF");
 		case PACKET_READ_NORMAL:
 			if (parse_command(reader.line, &command) ||
-			    receive_client_capability(reader.line))
+			    receive_client_capability(reader.line, &server_options))
 				seen_capability_or_command = 1;
 			else
 				die("unknown capability '%s'", reader.line);
@@ -313,7 +324,8 @@ static int process_request(void)
 		    the_repository->hash_algo->name,
 		    hash_algos[client_hash_algo].name);
 
-	command->command(the_repository, &reader);
+	command->command(the_repository, &reader, &server_options);
+	string_list_clear(&server_options, 0);
 
 	return 0;
 }
