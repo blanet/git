@@ -380,4 +380,21 @@ test_expect_success 'v0 clients can handle multiple symrefs' '
 	test_cmp expect actual
 '
 
+test_expect_success 'dynamic-refs: works only on protocol v2' '
+	git for-each-ref --format="%(objectname)	%(refname)" \
+		refs/tags/magic/ >expect &&
+	# Filter a subset of tags using dynamic hook.
+	write_script .git/dynamic_refs_hook <<-EOF &&
+	echo HEAD
+	echo refs/tags/magic/
+	EOF
+	write_script upload_pack_dynamic <<-EOF &&
+	git -c uploadpack.dynamicrefshook=./dynamic_refs_hook upload-pack .
+	EOF
+	git -c protocol.version=0 ls-remote --tags --upload-pack=./upload_pack_dynamic . >dynamic.v0 &&
+	! test_cmp expect dynamic.v0 &&
+	git -c protocol.version=2 ls-remote --tags --upload-pack=./upload_pack_dynamic . >dynamic.v2 &&
+	test_cmp expect dynamic.v2
+'
+
 test_done

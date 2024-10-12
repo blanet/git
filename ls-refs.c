@@ -5,6 +5,7 @@
 #include "hex.h"
 #include "repository.h"
 #include "refs.h"
+#include "run-command.h"
 #include "strvec.h"
 #include "ls-refs.h"
 #include "pkt-line.h"
@@ -72,6 +73,7 @@ struct ls_refs_data {
 	struct strvec prefixes;
 	struct strbuf buf;
 	struct strvec hidden_refs;
+	const char *dynamic_refs_hook;
 	unsigned unborn : 1;
 };
 
@@ -140,6 +142,9 @@ static int ls_refs_config(const char *var, const char *value,
 			  void *cb_data)
 {
 	struct ls_refs_data *data = cb_data;
+
+	if (!strcmp("uploadpack.dynamicrefshook", var))
+		return git_config_string(&data->dynamic_refs_hook, var, value);
 	/*
 	 * We only serve fetches over v2 for now, so respect only "uploadpack"
 	 * config. This may need to eventually be expanded to "receive", but we
@@ -148,7 +153,62 @@ static int ls_refs_config(const char *var, const char *value,
 	return parse_hide_refs_config(var, value, "uploadpack", &data->hidden_refs);
 }
 
-int ls_refs(struct repository *r, struct packet_reader *request, const struct string_list *server_options UNUSED)
+static void run_dynamic_refs_hook(struct ls_refs_data *data, const struct string_list *server_options) {
+	struct child_process proc = CHILD_PROCESS_INIT;
+	struct strbuf sb;
+	FILE *child_in = NULL, *child_out = NULL;
+
+	strvec_push(&proc.args, data->dynamic_refs_hook);
+	strvec_push(&proc.args, "dynamic-refs");
+	proc.in = -1;
+	proc.out = -1;
+	proc.err = -1;
+	proc.clean_on_exit = 1;
+	proc.trace2_hook_name = "dynamic-refs";
+
+	if (server_options) {
+		size_t i;
+		for (i = 0; i < server_options->nr; i++)
+			strvec_pushf(&proc.env,
+				"GIT_SERVER_OPTION_%"PRIuMAX"=%s",
+				(uintmax_t)i,
+				server_options->items[i].string);
+		strvec_pushf(&proc.env, "GIT_SERVER_OPTION_COUNT=%"PRIuMAX"",
+			(uintmax_t)server_options->nr);
+	} else
+		strvec_pushf(&proc.env, "GIT_SERVER_OPTION_COUNT");
+
+
+	if (start_command(&proc))
+		die("ls-refs: unable to fork dynamic-refs-hook");
+
+	child_in = xfdopen(proc.in, "w");
+	for (size_t i = 0; i < data->prefixes.nr; i++)
+		fprintf(child_in, "%s\n", data->prefixes.v[i]);
+
+	fflush(child_in);
+	fclose(child_in);
+
+	/*
+	 * Overwrite the prefixes from the dynamic-refs-hook output.
+	 */
+	strvec_clear(&data->prefixes);
+	strbuf_init(&sb, 1024);
+	child_out = xfdopen(proc.out, "r");
+	while (strbuf_getline(&sb, child_out) != EOF) {
+		if (!sb.len)
+			break;
+		strvec_push(&data->prefixes, xstrdup(sb.buf));
+	}
+
+	fclose(child_out);
+	strbuf_release(&sb);
+
+	if (finish_command(&proc))
+		die("ls-refs: dynamic-refs-hook died with error");
+}
+
+int ls_refs(struct repository *r, struct packet_reader *request, const struct string_list *server_options)
 {
 	struct ls_refs_data data;
 
@@ -191,6 +251,10 @@ int ls_refs(struct repository *r, struct packet_reader *request, const struct st
 	send_possibly_unborn_head(&data);
 	if (!data.prefixes.nr)
 		strvec_push(&data.prefixes, "");
+	else if (data.dynamic_refs_hook) {
+		run_dynamic_refs_hook(&data, server_options);
+	}
+
 	refs_for_each_fullref_in_prefixes(get_main_ref_store(r),
 					  get_git_namespace(), data.prefixes.v,
 					  hidden_refs_to_excludes(&data.hidden_refs),
