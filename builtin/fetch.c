@@ -87,6 +87,7 @@ static int black_hole;
 static int progress = -1;
 static int tags = TAGS_DEFAULT, update_shallow, deepen;
 static int atomic_fetch;
+static int sync_remote_head;
 static enum transport_family family;
 static const char *depth;
 static const char *deepen_since;
@@ -1576,6 +1577,8 @@ static int do_fetch(struct transport *transport,
 	int must_list_refs = 1;
 	struct fetch_head fetch_head = { 0 };
 	struct strbuf err = STRBUF_INIT;
+	struct ref *remote_head = NULL;
+	char *head_target = NULL;
 
 	if (tags == TAGS_DEFAULT) {
 		if (transport->remote->fetch_tags == 2)
@@ -1630,6 +1633,9 @@ static int do_fetch(struct transport *transport,
 				    "refs/tags/");
 	}
 
+	if (sync_remote_head)
+		strvec_push(&transport_ls_refs_options.ref_prefixes, "HEAD");
+
 	if (must_list_refs) {
 		trace2_region_enter("fetch", "remote_refs", the_repository);
 		remote_refs = transport_get_remote_refs(transport,
@@ -1637,6 +1643,18 @@ static int do_fetch(struct transport *transport,
 		trace2_region_leave("fetch", "remote_refs", the_repository);
 	} else
 		remote_refs = NULL;
+
+	if (sync_remote_head) {
+		remote_head = find_ref_by_name(remote_refs, "HEAD");
+		if (remote_head && remote_head->symref) {
+			head_target = xstrdup(remote_head->symref);
+		} else if (transport_ls_refs_options.unborn_head_target) {
+			head_target = xstrdup(transport_ls_refs_options.unborn_head_target);
+		}
+
+		if (head_target && create_symref("HEAD", head_target, NULL) < 0)
+			die(_("unable to update HEAD"));
+	}
 
 	transport_ls_refs_options_release(&transport_ls_refs_options);
 
@@ -1792,6 +1810,7 @@ cleanup:
 	close_fetch_head(&fetch_head);
 	strbuf_release(&err);
 	free_refs(ref_map);
+	free(head_target);
 	return retcode;
 }
 
@@ -2192,6 +2211,8 @@ int cmd_fetch(int argc, const char **argv, const char *prefix)
 		OPT_BOOL('k', "keep", &keep, N_("keep downloaded pack")),
 		OPT_BOOL('u', "update-head-ok", &update_head_ok,
 			    N_("allow updating of HEAD ref")),
+		OPT_BOOL(0, "sync-remote-head", &sync_remote_head,
+			    N_("update HEAD according to remote HEAD for a bare repository")),
 		OPT_BOOL(0, "progress", &progress, N_("force progress reporting")),
 		OPT_STRING(0, "depth", &depth, N_("depth"),
 			   N_("deepen history of shallow clone")),
@@ -2261,6 +2282,10 @@ int cmd_fetch(int argc, const char **argv, const char *prefix)
 
 	if (recurse_submodules_cli != RECURSE_SUBMODULES_DEFAULT)
 		config.recurse_submodules = recurse_submodules_cli;
+
+	if (sync_remote_head && !is_bare_repository())
+		die("option '%s' can only be used in bare repository",
+		    "--sync-remote-head");
 
 	if (negotiate_only) {
 		switch (recurse_submodules_cli) {
