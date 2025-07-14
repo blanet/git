@@ -5,6 +5,8 @@
  */
 #define USE_THE_REPOSITORY_VARIABLE
 #include "builtin.h"
+#include "config.h"
+#include "fsck.h"
 #include "gettext.h"
 #include "hex.h"
 #include "quote.h"
@@ -21,6 +23,36 @@ static struct treeent {
 	char name[FLEX_ARRAY];
 } **entries;
 static int alloc, used;
+
+static struct fsck_options fsck_options = FSCK_OPTIONS_STRICT;
+static int option_strict = 1;
+
+static int mktree_fsck_error_func(struct fsck_options *o UNUSED,
+				 void *fsck_report UNUSED,
+				 enum fsck_msg_type msg_type,
+				 enum fsck_msg_id msg_id UNUSED,
+				 const char *message)
+{
+	switch (msg_type) {
+	case FSCK_WARN:
+		if (!option_strict) {
+			fprintf_ln(stderr, _("warning: tree input does not pass fsck: %s"), message);
+			return 0;
+		}
+		/* fallthrough */
+	case FSCK_ERROR:
+		/*
+		 * We treat both warnings and errors as errors, things
+		 * like bad file modes are "only" warnings under fsck,
+		 * but we consider them errors for mktree.
+		 */
+		fprintf_ln(stderr, _("error: tree input does not pass fsck: %s"), message);
+		return 1;
+	default:
+		BUG("%d (FSCK_IGNORE?) should never trigger this callback",
+		    msg_type);
+	}
+}
 
 static void append_to_tree(unsigned mode, struct object_id *oid, char *path)
 {
@@ -63,12 +95,15 @@ static void write_tree(struct object_id *oid)
 		strbuf_add(&buf, ent->oid.hash, the_hash_algo->rawsz);
 	}
 
+	if (fsck_buffer(null_oid(the_hash_algo), OBJ_TREE, buf.buf, buf.len, &fsck_options))
+		die(_("tree on stdin did not pass fsck check"));
+
 	write_object_file(buf.buf, buf.len, OBJ_TREE, oid);
 	strbuf_release(&buf);
 }
 
 static const char *const mktree_usage[] = {
-	"git mktree [-z] [--missing] [--batch]",
+	"git mktree [-z] [--missing] [--batch] [--strict]",
 	NULL
 };
 
@@ -169,10 +204,16 @@ int cmd_mktree(int ac,
 		OPT_BOOL('z', NULL, &nul_term_line, N_("input is NUL terminated")),
 		OPT_SET_INT( 0 , "missing", &allow_missing, N_("allow missing objects"), 1),
 		OPT_SET_INT( 0 , "batch", &is_batch_mode, N_("allow creation of more than one tree"), 1),
+		OPT_BOOL(0, "strict", &option_strict, N_("enable more strict checking")),
 		OPT_END()
 	};
 
 	ac = parse_options(ac, av, prefix, option, mktree_usage, 0);
+
+	/* Initialize fsck options */
+	fsck_options.error_func = mktree_fsck_error_func;
+	git_config(git_fsck_config, &fsck_options);
+
 	getline_fn = nul_term_line ? strbuf_getline_nul : strbuf_getline_lf;
 
 	while (!got_eof) {

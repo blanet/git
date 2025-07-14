@@ -66,4 +66,25 @@ test_expect_success 'mktree refuses to read ls-tree -r output (2)' '
 	test_must_fail git mktree <all.withsub
 '
 
+test_expect_success 'mktree fsck warnings' '
+	cat >tree.warning.badmode <<-EOF &&
+	100655 blob $(git hash-object -w one)	one
+	EOF
+	test_must_fail git mktree <tree.warning.badmode 2>err &&
+	test_grep ".*contains bad file modes" err &&
+    # --no-strict should bypass fsck warnings
+    git mktree --no-strict <tree.warning.badmode
+'
+
+test_expect_success 'mktree fsck errors' '
+	cat >tree.error.duplicateentries <<-EOF &&
+	100644 blob $(git hash-object -w one)	one
+	100644 blob $(git hash-object -w one)	one
+	EOF
+	test_must_fail git mktree <tree.error.duplicateentries 2>err &&
+	test_grep ".*contains duplicate file entries" err &&
+	test_must_fail git mktree --no-strict <tree.error.duplicateentries 2>err &&
+	test_grep ".*contains duplicate file entries" err
+'
+
 test_done

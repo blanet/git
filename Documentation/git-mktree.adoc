@@ -35,6 +35,11 @@ OPTIONS
 	optional.  Note - if the `-z` option is used, lines are terminated
 	with NUL.
 
+--strict::
+	By default mktree turns on the equivalent of
+	linkgit:git-fsck[1] `--strict` mode. Use `--no-strict` to
+	disable it.
+
 GIT
 ---
 Part of the linkgit:git[1] suite
