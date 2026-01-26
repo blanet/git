@@ -140,4 +140,36 @@ test_expect_success 'receive.largeBlobSize takes effect' '
 	git push dest HEAD
 '
 
+test_expect_success 'receive.recordNewCommits records new commits' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git --git-dir=dest config receive.unpacklimit 1 &&
+	git --git-dir=dest config receive.recordnewcommits true &&
+
+	write_script dest/hooks/pre-receive <<-\EOF &&
+	log="$GIT_QUARANTINE_PATH/.new-commits"
+	test -s "$log" || exit 1
+	cat "$log"
+	exit 0
+	EOF
+
+	test_commit new-commit-1 &&
+	git push dest HEAD:refs/heads/main >actual 2>&1 &&
+
+	commit=$(git rev-parse HEAD) &&
+	grep "$commit" actual
+'
+
+test_expect_success 'receive.recordNewCommits falls through to check object size' '
+	rm -fr dest &&
+	git --bare init dest &&
+	git --git-dir=dest config receive.unpacklimit 1 &&
+	git --git-dir=dest config receive.recordnewcommits true &&
+	git --git-dir=dest config receive.largeObjectSize 10 &&
+
+	test_commit large-commit &&
+	test_must_fail git push dest HEAD:refs/heads/main 2>stderr &&
+	grep "fatal: non-blob object .* exceeded size limit" stderr
+'
+
 test_done

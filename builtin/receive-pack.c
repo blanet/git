@@ -70,6 +70,7 @@ static int unpack_limit = 100;
 static off_t max_input_size;
 static off_t large_object_size;
 static off_t large_blob_size;
+static int record_new_commits;
 static int report_status;
 static int report_status_v2;
 static int use_sideband;
@@ -267,6 +268,11 @@ static int receive_pack_config(const char *var, const char *value,
 
 	if (strcmp(var, "receive.largeblobsize") == 0) {
 		large_blob_size = git_config_int64(var, value, ctx->kvi);
+		return 0;
+	}
+
+	if (strcmp(var, "receive.recordnewcommits") == 0) {
+		record_new_commits = git_config_bool(var, value);
 		return 0;
 	}
 
@@ -2314,6 +2320,8 @@ static const char *unpack(int err_fd, struct shallow_info *si)
 		if (large_blob_size)
 			strvec_pushf(&child.args, "--large-blob-size=%"PRIuMAX,
 				     (uintmax_t)large_blob_size);
+		if (record_new_commits)
+			strvec_push(&child.args, "--record-new-commits");
 		child.out = -1;
 		child.err = err_fd;
 		child.git_cmd = 1;

@@ -151,6 +151,9 @@ static const char *curr_pack;
 static off_t large_object_size;
 static off_t large_blob_size;
 static int large_blob_fd;
+static int do_record_new_commits;
+static int new_commits_count;
+static int new_commits_fd;
 
 static struct thread_local *thread_data;
 static int nr_dispatched;
@@ -175,6 +178,10 @@ static pthread_mutex_t deepest_delta_mutex;
 static pthread_mutex_t large_blob_mutex;
 #define large_blob_lock()	lock_mutex(&large_blob_mutex)
 #define large_blob_unlock()	unlock_mutex(&large_blob_mutex)
+
+static pthread_mutex_t new_commit_mutex;
+#define new_commit_lock()	lock_mutex(&new_commit_mutex)
+#define new_commit_unlock()	unlock_mutex(&new_commit_mutex)
 
 static pthread_key_t key;
 
@@ -201,6 +208,8 @@ static void init_thread(void)
 	pthread_mutex_init(&work_mutex, NULL);
 	if (large_blob_size)
 		pthread_mutex_init(&large_blob_mutex, NULL);
+	if (do_record_new_commits)
+		pthread_mutex_init(&new_commit_mutex, NULL);
 	if (show_stat)
 		pthread_mutex_init(&deepest_delta_mutex, NULL);
 	pthread_key_create(&key, NULL);
@@ -223,6 +232,8 @@ static void cleanup_thread(void)
 	pthread_mutex_destroy(&work_mutex);
 	if (large_blob_size)
 		pthread_mutex_destroy(&large_blob_mutex);
+	if (do_record_new_commits)
+		pthread_mutex_destroy(&new_commit_mutex);
 	if (show_stat)
 		pthread_mutex_destroy(&deepest_delta_mutex);
 	for (i = 0; i < nr_threads; i++)
@@ -252,6 +263,28 @@ static void record_large_blob(const struct object_id *oid, unsigned long size)
 	free(record);
 
 	large_blob_unlock();
+}
+
+static void record_new_commit(const struct object_id *oid)
+{
+	char *record;
+
+	new_commit_lock();
+
+	// Note(xingxin.xx): Record at most 1000 new commits.
+	if (new_commits_count >= 1000)
+		return;
+
+	if (!new_commits_fd && getenv(GIT_QUARANTINE_ENVIRONMENT)) {
+		new_commits_fd = xopen_quarantine(".new-commits", O_CREAT|O_EXCL|O_RDWR);
+	}
+
+	new_commits_count++;
+	record = xstrfmt("%s\n", oid_to_hex(oid));
+	write_or_die(new_commits_fd ? new_commits_fd : 2, record, strlen(record));
+	free(record);
+
+	new_commit_unlock();
 }
 
 static int mark_link(struct object *obj, enum object_type type,
@@ -860,6 +893,10 @@ static void sha1_object(const void *data, struct object_entry *obj_entry,
 			if (large_blob_size && size > large_blob_size)
 				record_large_blob(oid, size);
 			break;
+		case OBJ_COMMIT:
+			if (do_record_new_commits)
+				record_new_commit(oid);
+			/* fallthrough */
 		default:
 			if (large_object_size && size > large_object_size) {
 				struct strbuf size_limit = STRBUF_INIT;
@@ -1920,6 +1957,8 @@ int cmd_index_pack(int argc, const char **argv, const char *prefix)
 					large_blob_size = large_object_size;
 			} else if (skip_prefix(arg, "--large-blob-size=", &arg)) {
 				large_blob_size = strtoumax(arg, NULL, 10);
+			} else if (!strcmp(arg, "--record-new-commits")) {
+				do_record_new_commits = 1;
 			} else
 				usage(index_pack_usage);
 			continue;
@@ -2019,6 +2058,8 @@ int cmd_index_pack(int argc, const char **argv, const char *prefix)
 
 	if (large_blob_fd)
 		close(large_blob_fd);
+	if (new_commits_fd)
+		close(new_commits_fd);
 
 	if (do_fsck_object && fsck_finish(&fsck_options))
 		die(_("fsck error in pack objects"));
